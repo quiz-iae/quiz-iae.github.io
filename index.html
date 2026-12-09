@@ -9,13 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
 <!-- « ?v=… » : à augmenter à chaque mise à jour, pour que les téléphones rechargent tous les fichiers ensemble -->
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body class="player">
 <main id="app"><p class="loading">Connexion…</p></main>
 
-<script src="config.js?v=8"></script>
-<script src="common.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script src="common.js?v=9"></script>
 <script>
 (async function () {
   "use strict";
@@ -64,6 +64,90 @@
       </section>`;
     document.getElementById(prefill ? "name" : "code").focus();
     document.getElementById("f").onsubmit = e => { e.preventDefault(); join(); };
+    // Partie avec liste d'élèves : dès que le code est complet, on propose les noms au lieu du pseudo libre
+    const codeInput = document.getElementById("code");
+    codeInput.oninput = () => { const v = codeInput.value.replace(/\D/g, ""); if (v.length === 6) probeRoster(v); };
+    const pre = String(prefill || "").replace(/\D/g, "");
+    if (pre.length === 6) probeRoster(pre);
+  }
+
+  async function probeRoster(c) {
+    try {
+      const s = await DB.get(`games/${c}/state`);
+      if (s && s.roster && s.phase !== "end" && s.phase !== "podium" && document.getElementById("f")) rosterScreen(c, s);
+    } catch (e) { /* le bouton « C'est parti ! » refera la vérification */ }
+  }
+
+  // ---------- Partie avec liste d'élèves : on choisit son nom, on ne tape rien ----------
+  // Le joueur n°k de la liste a l'identifiant « r<k> ». La place est réservée en une seule fois (QL.DB.claim) : un nom déjà
+  // pris ne peut plus être choisi par un autre téléphone. Pas de reprise du nom d'un autre : seul le prof peut libérer un nom.
+  const plain = s => String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  function rosterScreen(c, s) {
+    unsubs.splice(0).forEach(u => u());
+    clearInterval(timerId);
+    document.body.className = "player";
+    const labels = Object.values(s.roster);
+    let taken = {}, filter = "", pending = null, busy = false;
+    const saved = getId();
+    app.innerHTML = `
+      <section class="roster">
+        <h1 class="logo">Quiz<span>Live</span></h1>
+        <h2>Qui es-tu ?</h2>
+        <p class="roster-sub">Choisis ton prénom dans la liste. Tu ne pourras plus le changer pendant la partie.</p>
+        <input id="rfilter" placeholder="Chercher mon prénom" autocomplete="off" autocapitalize="off">
+        <p class="err" id="rerr"></p>
+        <div class="rlist" id="rlist"></div>
+        <button class="btn ghost" id="rback">← Changer de code</button>
+        <div id="rconfirm"></div>
+      </section>`;
+    const err = t => { document.getElementById("rerr").textContent = t || ""; };
+    const drawList = () => {
+      const q = plain(filter.trim());
+      const html = labels.map((l, k) => ({ l, k })).filter(x => !q || plain(x.l).includes(q)).map(({ l, k }) => {
+        const mine = saved && saved.code === c && saved.pid === "r" + k;
+        const used = !!taken["r" + k] && !mine;
+        return `<button class="rn${used ? " used" : ""}" data-k="${k}"${used ? " disabled" : ""}><span>${esc(l)}</span>${used ? "<small>déjà connecté</small>" : ""}</button>`;
+      }).join("");
+      document.getElementById("rlist").innerHTML = html || '<p class="roster-sub">Aucun nom ne correspond.</p>';
+    };
+    const drawConfirm = () => {
+      document.getElementById("rconfirm").innerHTML = pending === null ? "" : `
+        <div class="picker"><div class="picker-box">
+          <h3>Tu es bien <b>${esc(labels[pending])}</b> ?</h3>
+          <p>Ce choix est définitif pour cette partie : personne d'autre ne pourra prendre ce nom.</p>
+          <div class="picker-actions"><button class="btn ghost" id="rno">Non</button><button class="btn" id="ryes"${busy ? " disabled" : ""}>Oui, c'est moi</button></div>
+        </div></div>`;
+      const no = document.getElementById("rno"), yes = document.getElementById("ryes");
+      if (no) no.onclick = () => { pending = null; drawConfirm(); };
+      if (yes) yes.onclick = () => pick(pending);
+    };
+    async function pick(k) {
+      if (busy) return;
+      busy = true; drawConfirm(); err("");
+      const id = "r" + k;
+      try {
+        const st2 = await DB.get(`games/${c}/state`);
+        if (!st2) { busy = false; return leave("Cette partie n'existe plus."); }
+        if (st2.phase === "end" || st2.phase === "podium") { busy = false; pending = null; drawConfirm(); return err("Cette partie est terminée."); }
+        const mine = saved && saved.code === c && saved.pid === id && (await DB.get(`games/${c}/players/${id}`));   // je reviens avec mon propre téléphone
+        const ok = mine ? true : await DB.claim(`games/${c}/players/${id}`, { name: labels[k], score: 0, streak: 0 });
+        if (!ok) {
+          busy = false; pending = null; drawConfirm();
+          return err("Ce nom vient d'être pris par quelqu'un d'autre. Si c'est bien toi, préviens ton prof : il pourra le libérer.");
+        }
+        code = c; pid = id;
+        setId({ code, pid });
+        enterGame();
+      } catch (e) {
+        busy = false; drawConfirm();
+        err("Connexion impossible. Vérifie ton réseau (Wi-Fi ou 4G) et réessaie.");
+      }
+    }
+    document.getElementById("rfilter").oninput = e => { filter = e.target.value; drawList(); };
+    document.getElementById("rlist").onclick = e => { const b = e.target.closest(".rn:not(:disabled)"); if (b) { pending = +b.dataset.k; drawConfirm(); } };
+    document.getElementById("rback").onclick = () => joinScreen("", "");
+    drawList();
+    unsubs.push(DB.on(`games/${c}/players`, v => { taken = v || {}; drawList(); }));   // les noms pris se grisent en direct
   }
 
   async function join() {
@@ -71,12 +155,13 @@
     const c = document.getElementById("code").value.replace(/\D/g, "");
     const name = document.getElementById("name").value.trim().replace(/\s+/g, " ");
     if (c.length !== 6) return err("Le code fait 6 chiffres : il est affiché à l'écran.");
-    if (!name) return err("Choisis un pseudo.");
     document.getElementById("go").disabled = true;
     try {
       const s = await DB.get(`games/${c}/state`);
       if (!s) return err("Code introuvable. Vérifie le code affiché à l'écran.");
       if (s.phase === "end" || s.phase === "podium") return err("Cette partie est terminée.");
+      if (s.roster) return rosterScreen(c, s);          // liste d'élèves : on choisit son nom au lieu de taper un pseudo
+      if (!name) return err("Choisis un pseudo.");
       const ps = (await DB.get(`games/${c}/players`)) || {};
       const saved = getId();
       let id = saved && saved.code === c && saved.pid ? saved.pid : Math.random().toString(36).slice(2, 10);

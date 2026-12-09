@@ -62,6 +62,9 @@
       get: path => db.ref(path).get().then(s => s.val()),
       set: (path, val) => db.ref(path).set(val),
       update: (path, obj) => db.ref(path).update(obj),
+      // Première prise gagnante : écrit `val` seulement si la place est vide, de façon atomique (deux téléphones qui
+      // choisissent le même nom au même instant : un seul l'obtient). Renvoie true si c'est nous.
+      claim: (path, val) => db.ref(path).transaction(cur => cur === null || cur === undefined ? val : undefined).then(r => !!r.committed),
       on(path, cb) {
         const r = db.ref(path), h = s => cb(s.val());
         r.on("value", h);
@@ -137,6 +140,10 @@
       get: path => Promise.resolve(getAt(load(), path)),
       set: (path, val) => write(t => setAt(t, path, stamp(val))),
       update: (path, obj) => write(t => { for (const k in obj) setAt(t, path + "/" + k, stamp(obj[k])); }),
+      claim(path, val) {
+        let ok = false;
+        return write(t => { if (getAt(t, path) === null) { setAt(t, path, stamp(val)); ok = true; } }).then(() => ok);
+      },
       on(path, cb) {
         const l = { path, cb, last: undefined };
         listeners.push(l);

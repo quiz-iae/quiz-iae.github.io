@@ -555,3 +555,28 @@ body.player.bad { background: var(--bad); }
   .join-box { flex-direction: column; gap: 1em; }
   .options { grid-template-columns: 1fr; }
 }
+
+/* ===== Liste des élèves : réglage côté prof, et choix du nom sur le téléphone ===== */
+.roster-box { background: rgba(0, 0, 0, .2); border-radius: 10px; padding: .6em 1em; width: 100%; }
+.roster-box summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.roster-box summary b { color: var(--gold); }
+.roster-box textarea { width: 100%; margin-top: .6em; font: inherit; font-size: .9em; border: 0; border-radius: 8px; padding: .6em .8em; color: var(--cardink); resize: vertical; }
+.roster-on, .roster-order { display: block; margin-top: .6em; font-weight: 700; font-size: .9em; }
+.roster-order select { font: inherit; font-weight: 700; border: 0; border-radius: 6px; padding: .25em .5em; color: var(--cardink); margin-left: .4em; }
+.roster-prev, .roster-missing { display: flex; flex-wrap: wrap; gap: .3em .4em; margin-top: .6em; font-size: .85em; align-items: center; }
+.roster-prev b, .roster-missing b { margin-right: .4em; }
+.roster-prev span, .roster-missing span { background: rgba(255, 255, 255, .14); border-radius: 6px; padding: .1em .55em; font-weight: 700; }
+.roster-missing { justify-content: center; padding: 0 1.5em; }
+.roster-missing span { background: rgba(0, 0, 0, .3); color: var(--muted); }
+
+.roster { flex: 1; display: flex; flex-direction: column; align-items: center; gap: .7em; padding: 1.2em 16px 1.5em; }
+.roster .logo { font-size: 2.2rem; }
+.roster h2 { font-size: 1.5em; font-weight: 900; }
+.roster-sub { color: var(--muted); font-weight: 600; text-align: center; font-size: .9em; }
+#rfilter { font: inherit; font-weight: 800; font-size: 1.05em; padding: .6em .8em; border: 0; border-radius: 10px; width: min(420px, 100%); color: var(--cardink); text-align: center; }
+.roster .err { color: #ffd2d4; font-weight: 700; text-align: center; min-height: 1.2em; font-size: .9em; }
+.rlist { width: min(520px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rn { font: inherit; font-weight: 800; background: #fff; color: var(--cardink); border: 0; border-radius: 10px; padding: .7em .5em; box-shadow: 0 4px 0 rgba(0, 0, 0, .25); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; line-height: 1.15; overflow-wrap: anywhere; }
+.rn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.rn.used { background: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .55); box-shadow: none; }
+.rn small { font-size: .7em; font-weight: 700; }
