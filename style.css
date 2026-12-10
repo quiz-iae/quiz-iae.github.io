@@ -580,3 +580,76 @@ body.player.bad { background: var(--bad); }
 .rn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
 .rn.used { background: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .55); box-shadow: none; }
 .rn small { font-size: .7em; font-weight: 700; }
+
+/* Image d'une question (colonne J de l'Excel), au tableau seulement */
+.q-media { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 0; }
+.q-img { display: block; max-width: 100%; max-height: 40vh; object-fit: contain; border-radius: 12px; background: #fff; box-shadow: 0 6px 0 rgba(0, 0, 0, .25); animation: pop .5s ease-out; }
+.getready .q-img { max-height: 42vh; max-width: min(90%, 60em); }
+
+/* Écran d'accueil du prof : comment les étudiants entrent dans la partie */
+.join-mode { width: 100%; background: rgba(255, 210, 63, .14); border: 2px solid rgba(255, 210, 63, .55); border-radius: 10px; padding: .7em 1em; display: flex; flex-wrap: wrap; gap: .4em 1.6em; align-items: center; }
+.join-mode b { width: 100%; color: var(--gold); }
+.join-mode label { font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: .4em; }
+.join-mode input { width: 1.1em; height: 1.1em; accent-color: var(--gold); }
+.join-mode span { color: var(--muted); font-weight: 600; font-size: .9em; }
+.sab-panel li.ally { background: rgba(46, 158, 68, .6); border-radius: 8px; padding: .2em .65em; }
+.sab-panel li.ally em { font-style: normal; font-weight: 900; color: #d6ffd9; }
+.rules-box { background: rgba(0, 0, 0, .2); border-radius: 10px; padding: .6em 1em; width: 100%; font-size: .9em; }
+.rules-box summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.rules-box p { margin: .5em 0 0; font-weight: 600; }
+.rules-box .warn { color: #ffd2d4; }
+
+/* Téléphone : les 4 jokers (2 × 2), à jouer au début de la question */
+.jokerbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.jokerbar .joker { flex: none; min-height: 2.9em; }
+.jokerbar .joker small { opacity: .8; font-weight: 700; }
+.jokerbar .joker:disabled { opacity: .35; }
+.joker.gel { border-color: #7fd3ff; color: #7fd3ff; }
+.joker.gel.on { background: #3fa9e6; border-color: #3fa9e6; color: #fff; }
+.joker.ally { border-color: #8ef0a0; color: #8ef0a0; }
+.joker.ally.on { background: #2e9e44; border-color: #2e9e44; color: #fff; }
+.joker-when { text-align: center; color: var(--muted); font-size: .8em; font-weight: 700; margin: -2px 10px 6px; }
+.msg .joker-when { margin: .3em 0 0; }
+.player .joker-tag.armed { text-align: center; padding: 0 10px 6px; font-size: .9em; }
+
+/* Les saboteurs démasqués (sabotage secret, à la fin) */
+.unmask { flex: 1; display: flex; flex-direction: column; position: relative; overflow-x: clip; padding: 0 1.5em; }
+.unmask > :not(.bg-shapes) { position: relative; z-index: 1; }
+.unmask h1 { text-align: center; font-size: 2.2em; font-weight: 900; padding: .7em 0 .2em; animation: zoomin2 .6s cubic-bezier(.3, 1.6, .5, 1); }
+.unmask-sub { text-align: center; color: var(--muted); font-weight: 700; margin-bottom: .8em; }
+.unmask-list { list-style: none; margin: 0 auto; padding: 0; width: min(1100px, 100%); display: flex; flex-direction: column; gap: .4em; font-size: 1.05em; }
+.unmask-list li { background: #fff; color: var(--cardink); border-radius: 10px; padding: .4em .9em; font-weight: 700; display: flex; gap: .7em; align-items: center;
+  opacity: 0; transform: translateX(-2em); transition: opacity .35s, transform .45s cubic-bezier(.3, 1.6, .5, 1); box-shadow: inset .4em 0 0 #8e4ec6; }
+.unmask-list li.on { opacity: 1; transform: none; }
+.unmask-list li.hit { box-shadow: inset .4em 0 0 var(--bad); }
+.unmask-list li em { font-style: normal; font-weight: 900; color: var(--bad); }
+.unmask-list .uq { background: var(--bg); color: #fff; border-radius: 6px; padding: .05em .5em; font-size: .8em; flex: none; }
+.unmask-records { display: flex; flex-wrap: wrap; justify-content: center; gap: .6em 1em; margin: 1em 0 0; font-size: 1.15em; font-weight: 800; animation: pop .5s ease-out; }
+.unmask-records[hidden] { display: none; }
+.unmask-records span { background: var(--gold); color: var(--cardink); border-radius: 99px; padding: .3em 1em; }
+.unmask .actions { margin-top: auto; padding-top: 1em; }
+/* Résumé : un saboteur par ligne, ses cibles en pastilles ; à droite, le top 5 des plus visés */
+.unmask-grid { display: flex; gap: 1.2em; align-items: flex-start; width: min(1300px, 100%); margin: 0 auto; }
+.unmask-grid .unmask-list { flex: 1; width: auto; margin: 0; }
+.unmask-list li { flex-wrap: wrap; row-gap: .3em; }
+.unmask-list .us { flex: none; min-width: 9em; }
+.unmask-list .uvs { display: flex; flex-wrap: wrap; gap: .3em .4em; }
+.unmask-list .uv { background: #ffe9e9; color: var(--bad); border-radius: 99px; padding: .1em .7em; white-space: nowrap; }
+.unmask-list .uv b { color: var(--cardink); }
+.unmask-list .uv i { font-style: normal; font-weight: 900; color: var(--bad); }
+.unmask-list .uv small { color: #8a8299; font-weight: 700; }
+.unmask-list .uv.missed { background: #eee9f4; }
+.unmask-top { flex: none; width: 17em; background: rgba(0, 0, 0, .3); border-radius: 14px; padding: .7em .9em; animation: zoomin2 .5s cubic-bezier(.3, 1.6, .5, 1); }
+.unmask-top[hidden] { display: none; }
+.unmask-top h2 { font-size: 1.1em; color: var(--gold); text-align: center; margin: 0 0 .5em; }
+.unmask-top .ut { display: flex; align-items: center; gap: .6em; background: #fff; color: var(--cardink); border-radius: 10px; padding: .35em .7em; margin-top: .35em; font-weight: 800; }
+.unmask-top .ut b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.unmask-top .um { font-size: 1.3em; width: 1.4em; text-align: center; }
+.unmask-top .un { color: var(--bad); font-weight: 900; white-space: nowrap; }
+.unmask-top .r1 { background: linear-gradient(90deg, #ffe58a, #fff); transform: scale(1.04); }
+.unmask-top .r2 { background: linear-gradient(90deg, #eef0f6, #fff); }
+.unmask-top .r3 { background: linear-gradient(90deg, #f6d2b2, #fff); }
+@media (max-width: 900px) { .unmask-grid { flex-direction: column; } .unmask-top { width: 100%; } }
+.unmask-list .ux { font-style: normal; color: var(--bad); font-weight: 900; margin-left: .2em; }
+.unmask-list .uv { background: #f1ebff; color: #6b6380; }
+.unmask-list .uv i { color: #8e4ec6; }

@@ -9,17 +9,17 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
 <!-- « ?v=… » : à augmenter à chaque mise à jour, pour que les téléphones rechargent tous les fichiers ensemble -->
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body class="player">
 <main id="app"><p class="loading">Connexion…</p></main>
 
-<script src="config.js?v=9"></script>
-<script src="common.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="common.js?v=10"></script>
 <script>
 (async function () {
   "use strict";
-  const { DB, esc, shape, ordinal, countUp, store, JOKER_PENALTY, JOKERS_X2, SABOTAGES, SABOTAGE_PENALTY, jokersUsed, sabotagesUsed } = QL;
+  const { DB, esc, shape, ordinal, countUp, store, jokersUsed, sabotagesUsed, gelsUsed, alliancesUsed } = QL;
   const fmtSecs = ms => (ms / 1000).toFixed(1).replace(".", ",") + " s";
   const avatar = QL.avatar || (() => "🙂");
   const app = document.getElementById("app");
@@ -41,6 +41,9 @@
   let jokerSent = -1;             // question sur laquelle le joker est parti avec la réponse
   let sabArmed = null;            // { q, id, name } : cible choisie pour le sabotage de la question q (pas encore envoyé)
   let sabSent = null;             // { q, name } : sabotage parti avec la réponse
+  let gelArmed = -1, gelSent = -1;  // chrono gelé (question où il est activé / envoyé)
+  let alArmed = null, alSent = null; // alliance : { q, id, name } choisie / { q, name } envoyée
+  let pickerMode = "s";           // la liste des joueurs sert au sabotage (« s ») ou à l'alliance (« al »)
   let pickerOpen = false, roster = null; // liste des joueurs à viser (null = chargement)
   let introSeen = false;          // mon pseudo est déjà passé à l'écran de présentation
   let timerId = null;
@@ -193,6 +196,7 @@
     unsubs.splice(0).forEach(u => u());
     me = null; st = null; celebrated = jokerArmed = jokerSent = -1; introSeen = false;
     sabArmed = sabSent = null; pickerOpen = false; roster = null;
+    gelArmed = gelSent = -1; alArmed = alSent = null;
     for (const q in answered) delete answered[q];
     for (const q in refused) delete refused[q];
     for (const q in checked) delete checked[q];
@@ -227,6 +231,8 @@
         else if (typeof a.x === "string") answered[q] = a.x;
         else return;
         if (a.j) jokerSent = q;
+        if (a.g) gelSent = q;
+        if (typeof a.al === "string") alSent = { q, name: null };
         if (typeof a.s === "string") {
           sabSent = { q, name: null };
           DB.get(`games/${code}/players/${a.s}/name`).then(n => { if (sabSent && sabSent.q === q) { sabSent.name = n; if (st && st.q === q) render(); } }).catch(() => {});
@@ -252,31 +258,57 @@
     }, 3000);
   }
 
-  // ---------- Jokers : quitte ou double (JOKERS_X2 par partie) et sabotage (SABOTAGES par partie) ----------
-  // Un joker envoyé avec la réponse n'est compté par le prof qu'à la correction : on le décompte ici en attendant
-  const jokersLeft = () => !me ? 0 : Math.max(0, JOKERS_X2 - jokersUsed(me) - (jokerSent === st.q && me.lastQ !== st.q ? 1 : 0));
+  // ---------- Jokers : quitte ou double, chrono gelé, sabotage, alliance ----------
+  // Les nombres, bonus et pénalités viennent des règles de la partie (state.rules, sinon valeurs par défaut de common.js).
+  // Un joker envoyé avec la réponse n'est compté par le prof qu'à la correction : on le décompte ici en attendant.
+  const RL = () => QL.rulesOf(st);
+  const pending = sentQ => sentQ === st.q && me.lastQ !== st.q ? 1 : 0;
+  const jokersLeft = () => !me ? 0 : Math.max(0, RL().x2_nombre - jokersUsed(me) - pending(jokerSent));
   const jokerLeft = () => jokersLeft() > 0;
-  const sabLeft = () => !!me && SABOTAGES - sabotagesUsed(me) - (sabSent && sabSent.q === st.q && me.lastQ !== st.q ? 1 : 0) > 0;
+  const gelsLeft = () => !me ? 0 : Math.max(0, RL().gel_nombre - gelsUsed(me) - pending(gelSent));
+  const sabLeft = () => !!me && RL().sabotage_nombre - sabotagesUsed(me) - pending(sabSent ? sabSent.q : -1) > 0;
+  const alLeft = () => !!me && RL().alliance_nombre - alliancesUsed(me) - pending(alSent ? alSent.q : -1) > 0;
+  // Les jokers se jouent au début de la question : pendant sa lecture, et quelques secondes après l'arrivée des réponses
+  const jokerWindow = () => st.phase === "get-ready" || (st.phase === "question" && typeof st.startedAt === "number"
+    && DB.now() - st.startedAt < RL().fenetre_jokers * 1000);
+  const armedCount = () => (jokerArmed === st.q ? 1 : 0) + (gelArmed === st.q ? 1 : 0)
+    + (sabArmed && sabArmed.q === st.q ? 1 : 0) + (alArmed && alArmed.q === st.q ? 1 : 0);
   function jokerButton() {
     if (st.kind === "ouverte" || answered[st.q] !== undefined) return "";
-    const buttons = [];
-    if (jokerLeft()) {
-      const on = jokerArmed === st.q;
-      buttons.push(`<button class="joker${on ? " on" : ""}" id="joker">${on
-        ? `🃏 Joker activé : x2 si juste, −${JOKER_PENALTY} si faux`
-        : `🃏 Joker x2 (${jokersLeft()} restant${jokersLeft() > 1 ? "s" : ""})`}</button>`);
+    const r = RL(), full = armedCount() >= r.jokers_max;
+    if (!jokerWindow()) {                                 // trop tard pour en jouer un nouveau : on rappelle ceux qui sont activés
+      const on = [jokerArmed === st.q && "🃏 x2", gelArmed === st.q && "⏸️ chrono gelé",
+        sabArmed && sabArmed.q === st.q && `🎯 ${esc(sabArmed.name)}`, alArmed && alArmed.q === st.q && `🤝 ${esc(alArmed.name)}`].filter(Boolean);
+      return on.length ? `<p class="joker-tag armed">Jokers activés : ${on.join(" · ")}</p>` : "";
     }
-    if (sabLeft()) {
-      const on = sabArmed && sabArmed.q === st.q;
-      buttons.push(`<button class="joker sab${on ? " on" : ""}" id="sabotage">${on
-        ? `🎯 Cible : <b>${esc(sabArmed.name)}</b> · si tu as juste`
-        : `🎯 Saboter un joueur`}</button>`);
-    }
-    return buttons.length ? `<div class="jokerbar">${buttons.join("")}</div>` : "";
+    const b = (id, cls, on, label, onLabel, left) => (left || on)
+      ? `<button class="joker ${cls}${on ? " on" : ""}" id="${id}"${!on && full ? " disabled" : ""}>${on ? onLabel : label}</button>` : "";
+    const buttons = [
+      b("joker", "", jokerArmed === st.q, `🃏 x2 <small>(${jokersLeft()})</small>`, `🃏 x2 activé`, jokerLeft()),
+      b("gel", "gel", gelArmed === st.q, `⏸️ Chrono gelé <small>(${gelsLeft()})</small>`, `⏸️ Chrono gelé activé`, gelsLeft() > 0),
+      b("sabotage", "sab", !!(sabArmed && sabArmed.q === st.q), `🎯 Saboter`, `🎯 ${sabArmed ? esc(sabArmed.name) : ""}`, sabLeft()),
+      b("alliance", "ally", !!(alArmed && alArmed.q === st.q), `🤝 Alliance`, `🤝 ${alArmed ? esc(alArmed.name) : ""}`, alLeft())
+    ].filter(Boolean);
+    if (!buttons.length) return "";
+    const secs = Math.max(0, Math.ceil((r.fenetre_jokers * 1000 - (st.phase === "question" ? DB.now() - st.startedAt : 0)) / 1000));
+    return `<div class="jokerbar">${buttons.join("")}</div>
+      <p class="joker-when">${full ? `Maximum ${r.jokers_max} joker(s) par question.` : st.phase === "get-ready" ? "Jokers : c'est maintenant (encore quelques secondes après l'arrivée des réponses)." : `Jokers : encore ${secs} s.`}</p>`;
+  }
+
+  // Les jokers de la partie, expliqués dans la salle d'attente (avec les valeurs des règles)
+  function jokerInfoHtml() {
+    const r = RL(), n = (k, w) => `${k} ${w}${k > 1 ? "s" : ""}`, out = [];
+    if (r.x2_nombre > 0) out.push(`🃏 <b>${n(r.x2_nombre, "joker")} x2</b> : points doublés si tu as juste, −${r.x2_penalite} si tu te trompes.`);
+    if (r.gel_nombre > 0) out.push(`⏸️ <b>${n(r.gel_nombre, "chrono gelé")}</b> : points maximum même si tu réponds tard, −${r.gel_penalite} si tu te trompes.`);
+    if (r.sabotage_nombre > 0) out.push(`🎯 <b>${n(r.sabotage_nombre, "sabotage")}</b> : si tu as juste, le joueur visé marque 0 (s'il a juste) ou perd ${r.sabotage_penalite} (s'il se trompe) ; si tu te trompes, −${r.sabotage_rate} pour toi.${r.sabotage_secret ? " <b>En secret</b> : personne ne saura que c'est toi… jusqu'à la révélation de la fin !" : ""}`);
+    if (r.alliance_nombre > 0) out.push(`🤝 <b>${n(r.alliance_nombre, "alliance")}</b> : choisis un partenaire ; justes tous les deux = +${r.alliance_bonus} chacun, sinon −${r.alliance_penalite} pour toi.`);
+    if (!out.length) return "";
+    return `<p class="joker-info">${out.join("<br>")}<br><b>Les jokers se jouent au début de la question</b> (pendant sa lecture et ${r.fenetre_jokers} s après l'arrivée des réponses), ${r.jokers_max} au plus par question.</p>`;
   }
 
   // La liste des joueurs à viser : au classement, sauf pendant le final secret (alors par ordre alphabétique, sans scores)
-  async function openPicker() {
+  async function openPicker(mode) {
+    pickerMode = mode === "al" ? "al" : "s";
     pickerOpen = true; roster = null; render();
     try {
       // Jamais d'attente sans fin : au bout de 5 s, on abandonne la liste (le joueur peut fermer la fenêtre et répondre normalement)
@@ -291,19 +323,27 @@
     const list = roster === null ? '<p class="pk-info">Chargement des joueurs…</p>'
       : roster === "erreur" ? '<p class="pk-info">Liste indisponible pour l\'instant. Ferme cette fenêtre et réponds sans sabotage, ou réessaie dans un instant.</p>'
       : !roster.length ? '<p class="pk-info">Personne d\'autre à viser pour l\'instant.</p>'
-      : roster.map((p, k) => `<button class="pk${sabArmed && sabArmed.q === st.q && sabArmed.id === p.id ? " on" : ""}" data-id="${esc(p.id)}">
+      : roster.map((p, k) => `<button class="pk${pickedHere() && pickedHere().id === p.id ? " on" : ""}" data-id="${esc(p.id)}">
           ${st.secret ? "" : `<span class="pk-r">${k + 1}</span>`}<span class="pk-n">${esc(p.name)}</span>${st.secret ? "" : `<small>${p.score}</small>`}</button>`).join("");
+    const r = RL(), al = pickerMode === "al";
     return `<div class="picker" id="picker"><div class="picker-box">
-      <h3>🎯 Qui veux-tu saboter ?</h3>
-      <p><b>Il faut que tu aies la bonne réponse.</b> Alors ce joueur marque <b>0 point</b> s'il a juste, ou perd <b>${SABOTAGE_PENALTY} points</b> s'il se trompe. Tout le monde verra que c'est toi. Si tu te trompes, ton joker est perdu.</p>
+      <h3>${al ? "🤝 Avec qui t'allies-tu ?" : "🎯 Qui veux-tu saboter ?"}</h3>
+      <p>${al
+        ? `Si vous avez <b>juste tous les deux</b> : <b>+${r.alliance_bonus}</b> chacun. Sinon : <b>−${r.alliance_penalite}</b> pour toi seulement.`
+        : `<b>Il faut que tu aies la bonne réponse.</b> Alors ce joueur marque <b>0 point</b> s'il a juste, ou perd <b>${r.sabotage_penalite} points</b> s'il se trompe. Si tu te trompes, c'est toi qui perds <b>${r.sabotage_rate}</b>. ${r.sabotage_secret ? "Personne ne saura que c'est toi… jusqu'à la révélation de la fin." : "Tout le monde verra que c'est toi."}`}</p>
       <div class="picker-list">${list}</div>
       <div class="picker-actions">
-        ${sabArmed && sabArmed.q === st.q ? '<button class="btn" id="pk-clear">Retirer la cible</button>' : ""}
+        ${pickedHere() ? `<button class="btn" id="pk-clear">${al ? "Annuler l'alliance" : "Retirer la cible"}</button>` : ""}
         <button class="btn ghost" id="pk-close">Fermer</button></div></div></div>`;
   }
+  const pickedHere = () => { const x = pickerMode === "al" ? alArmed : sabArmed; return x && x.q === st.q ? x : null; };
 
   // ---------- Le rival : se comparer au joueur juste devant ----------
+  // Le classement (rang, places gagnées, rival, dépassements) n'apparaît que sur l'écran du prof, sauf si la règle
+  // « rang_telephone » vaut 1
+  const showRank = () => !!RL().rang_telephone;
   function rivalTag() {
+    if (!showRank()) return "";
     if (st.secret || !me) return "";
     if (me.ahead) return `<p class="rival">🎯 Plus que <b>${me.ahead.g}</b> pts pour rattraper <b>${esc(me.ahead.n)}</b></p>`;
     if (me.behind) return me.behind.g > 0
@@ -343,6 +383,8 @@
     // Un joker envoyé qui n'a pas été retenu (réponse hors délai, sabotage rendu) redevient disponible
     if (st.phase === "reveal" && me.lastQ === st.q && jokerSent === st.q && !me.lastJoker) jokerSent = -1;
     if (st.phase === "reveal" && me.lastQ === st.q && sabSent && sabSent.q === st.q && !(me.lastSab && me.lastSab.r !== "blocked")) sabSent = null;
+    if (st.phase === "reveal" && me.lastQ === st.q && gelSent === st.q && !me.lastGel) gelSent = -1;
+    if (st.phase === "reveal" && me.lastQ === st.q && alSent && alSent.q === st.q && !me.lastAl) alSent = null;
     if (st.phase !== "question" && st.phase !== "get-ready") pickerOpen = false;
     const typed = document.getElementById("txt") ? document.getElementById("txt").value : "";
     let body = "", mood = "";
@@ -350,10 +392,7 @@
       case "lobby":
         body = `<div class="msg"><div class="big-emoji">✅</div><h2>Tu es dans la partie !</h2>
                 <p>Ton pseudo s'affiche à l'écran. Le quiz va bientôt commencer…</p>
-                <p class="joker-info">🃏 Tu as <b>${JOKERS_X2} jokers quitte ou double</b> pour toute la partie. Active-en un avant de répondre :
-                  points x2 si tu as juste, −${JOKER_PENALTY} si tu te trompes.</p>
-                <p class="joker-info">🎯 Tu as aussi <b>${SABOTAGES} joker sabotage</b> : si tu as la bonne réponse, le joueur que tu vises
-                  marque 0 point (s'il avait juste) ou perd ${SABOTAGE_PENALTY} points (s'il s'est trompé). Tout le monde verra que c'est toi !</p></div>`;
+                ${jokerInfoHtml()}</div>`;
         break;
       case "intro": {
         // Présentation des joueurs : le téléphone s'allume quand son pseudo passe à l'écran
@@ -384,7 +423,10 @@
         break;
       }
       case "leaderboard":
-        body = st.secret
+        body = !showRank()
+          ? `<div class="msg"><div class="big-emoji">📺</div><h2>Regarde l'écran !</h2>
+             <p>${me.score || 0} points · le classement s'affiche au tableau. Prochaine question dans un instant…</p></div>`
+          : st.secret
           ? `<div class="msg"><div class="big-emoji">🤫</div><h2>Classement secret</h2>
              <p>${me.score || 0} points · tout se joue maintenant. Révélation au podium !</p></div>`
           : `<div class="msg"><div class="big-emoji">📊</div><h2>Tu es ${ordinal(me.rank || 1)}</h2>${moveTag()}${rivalTag()}
@@ -394,9 +436,9 @@
         body = msg("🥁", "Le podium arrive…", "Regarde l'écran !");
         break;
       case "end": {
-        const medal = ["🥇", "🥈", "🥉"][(me.rank || 99) - 1] || "🏁";
+        const medal = showRank() ? ["🥇", "🥈", "🥉"][(me.rank || 99) - 1] || "🏁" : "🏁";
         const awards = Object.values(me.awards || {}).map(a => `<p class="award-tag">🏅 Trophée ${esc(a)}</p>`).join("");
-        body = `<div class="msg"><div class="big-emoji">${medal}</div><h2>Classement final : ${ordinal(me.rank || 1)}</h2>
+        body = `<div class="msg"><div class="big-emoji">${medal}</div><h2>${showRank() ? `Classement final : ${ordinal(me.rank || 1)}` : "Partie terminée !"}</h2>
                 <p>${me.score || 0} points. Merci d'avoir joué !</p>${recapHtml()}${awards}</div>`;
         break;
       }
@@ -405,7 +447,7 @@
     const score = me.score || 0;
     app.innerHTML = `
       <header class="me"><span class="who"><button class="rl" id="rl" title="Un souci ? Recharger la page (tu retrouves ta place)">↻</button>${esc(me.name)}</span>
-        ${st.phase !== "end" && (jokerLeft() || sabLeft()) ? `<span class="jk" title="Jokers disponibles">${"🃏".repeat(jokersLeft())}${sabLeft() ? "🎯" : ""}</span>` : ""}
+        ${st.phase !== "end" && (jokerLeft() || gelsLeft() || sabLeft() || alLeft()) ? `<span class="jk" title="Jokers disponibles">${"🃏".repeat(jokersLeft())}${"⏸️".repeat(gelsLeft())}${sabLeft() ? "🎯" : ""}${alLeft() ? "🤝" : ""}</span>` : ""}
         <span class="score"><span data-count="${score}">${celebrate ? score - (me.lastPoints || 0) : score}</span> pts</span></header>
       ${body}${pickerHtml()}`;
     if (celebrate) {
@@ -419,20 +461,29 @@
       if (navigator.vibrate) navigator.vibrate(jokerArmed === st.q ? [30, 40, 30] : 20);
       render();
     };
+    const gb = document.getElementById("gel");
+    if (gb) gb.onclick = () => {
+      gelArmed = gelArmed === st.q ? -1 : st.q;
+      if (navigator.vibrate) navigator.vibrate(gelArmed === st.q ? [30, 40, 30] : 20);
+      render();
+    };
     const sb = document.getElementById("sabotage");
-    if (sb) sb.onclick = () => { if (navigator.vibrate) navigator.vibrate(20); openPicker(); };
+    if (sb) sb.onclick = () => { if (navigator.vibrate) navigator.vibrate(20); openPicker("s"); };
+    const ab = document.getElementById("alliance");
+    if (ab) ab.onclick = () => { if (navigator.vibrate) navigator.vibrate(20); openPicker("al"); };
     const pk = document.getElementById("picker");
     if (pk) {
       pk.querySelectorAll(".pk").forEach(b => b.onclick = () => {
         const p = roster && roster.find(r => r.id === b.dataset.id);
         if (!p) return;
-        sabArmed = { q: st.q, id: p.id, name: p.name };
+        const pick = { q: st.q, id: p.id, name: p.name };
+        if (pickerMode === "al") alArmed = pick; else sabArmed = pick;
         pickerOpen = false;
         if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
         render();
       });
       const clear = document.getElementById("pk-clear");
-      if (clear) clear.onclick = () => { sabArmed = null; pickerOpen = false; render(); };
+      if (clear) clear.onclick = () => { if (pickerMode === "al") alArmed = null; else sabArmed = null; pickerOpen = false; render(); };
       document.getElementById("pk-close").onclick = () => { pickerOpen = false; render(); };
       pk.onclick = e => { if (e.target === pk) { pickerOpen = false; render(); } };   // un toucher à côté de la fenêtre la ferme
     }
@@ -447,11 +498,16 @@
         if (!pickerOpen) input.focus();
       }
       const dur = st.duration * 1000;
+      let win = jokerWindow();
       timerId = setInterval(() => {
         const rem = remaining(), f = document.getElementById("tfill");
         if (f) f.style.width = Math.max(0, rem / dur * 100) + "%";
         document.body.classList.toggle("hurry", rem > 0 && rem <= 5000); // l'écran pulse en rouge à la fin
-        if (rem <= 0) render();
+        if (rem <= 0) return render();
+        // Fenêtre des jokers : compte à rebours, puis les boutons disparaissent (la liste des joueurs se ferme aussi)
+        const w = document.querySelector(".joker-when");
+        if (w && win) w.textContent = `Jokers : encore ${Math.max(0, Math.ceil((RL().fenetre_jokers * 1000 - (DB.now() - st.startedAt)) / 1000))} s.`;
+        if (win && !jokerWindow()) { win = false; pickerOpen = false; render(); }
       }, 150);
     }
   }
@@ -463,6 +519,8 @@
     const mine = answered[st.q];
     if (refused[st.q]) return msg("⚠️", "Réponse non enregistrée", "Le serveur l'a refusée. Préviens ton prof !");
     const jokerTag = (jokerSent === st.q ? '<p class="joker-tag">🃏 Joker joué : quitte ou double !</p>' : "")
+      + (gelSent === st.q ? '<p class="joker-tag">⏸️ Chrono gelé : si tu as juste, points maximum !</p>' : "")
+      + (alSent && alSent.q === st.q ? `<p class="joker-tag">🤝 Alliance${alSent.name ? ` avec <b>${esc(alSent.name)}</b>` : ""} : réponse à la correction…</p>` : "")
       + (sabSent && sabSent.q === st.q ? `<p class="joker-tag">🎯 Sabotage lancé${sabSent.name ? ` sur <b>${esc(sabSent.name)}</b>` : ""} : réponse à la correction…</p>` : "");
     if (typeof mine === "string") {
       return `<div class="msg"><div class="big-emoji">✍️</div><h2>Réponse envoyée !</h2>
@@ -501,8 +559,8 @@
   function revealBody(celebrate) {
     if (me.lastQ !== st.q) return { html: msg("⏳", "Correction…", "Calcul des points"), mood: "" };
     if (st.kind === "ouverte") return { html: msg("💬", "Merci !", "Regarde les réponses de la classe à l'écran."), mood: "" };
-    const rank = st.secret
-      ? '<p class="rank">🤫 Classement secret jusqu’au podium</p>'
+    const rank = !showRank() ? '<p class="rank">📺 Le classement est à l’écran</p>'
+      : st.secret ? '<p class="rank">🤫 Classement secret jusqu’au podium</p>'
       : `<p class="rank">Tu es ${ordinal(me.rank || 1)} sur ${st.nPlayers || 1}</p>${moveTag()}${passTags()}`;
     const goodAnswer = st.kind === "texte" ? esc(st.accepted) : st.options ? esc(st.options[st.correct]) : "";
     const pts = me.lastPoints || 0;
@@ -510,9 +568,14 @@
     const sab = me.lastSab, hurt = me.lastHit;
     const sabTags = (sab ? (sab.r === "hit"
           ? `<p class="sab-tag good">🎯 Sabotage réussi : ${esc(sab.n)} ${sab.k === "zero" ? "ne marque aucun point" : `perd ${sab.p} points`} !</p>`
-        : sab.r === "miss" ? `<p class="sab-tag">💨 Sabotage raté : il fallait avoir la bonne réponse. Ton joker est perdu.</p>`
+        : sab.r === "miss" ? `<p class="sab-tag hurt">💨 Sabotage raté : il fallait avoir la bonne réponse.${sab.pen ? ` −${sab.pen} points pour toi.` : ""}</p>`
         : `<p class="sab-tag">🛡️ ${esc(sab.n)} avait déjà été visé avant toi : ton joker sabotage t'est rendu.</p>`) : "")
-      + (hurt ? `<p class="sab-tag hurt">😱 ${esc(hurt.by)} t'a sabordé : ${hurt.k === "zero" ? "tes points sont annulés (0)" : `−${hurt.p} points`}</p>` : "");
+      + (hurt ? `<p class="sab-tag hurt">😱 ${hurt.by ? esc(hurt.by) + " t'a sabordé" : "Quelqu'un t'a sabordé (tu sauras qui à la fin !)"} :${hurt.k === "zero" ? "tes points sont annulés (0)" : `−${hurt.p} points`}</p>` : "")
+      + (me.lastGel ? (me.lastCorrect ? `<p class="sab-tag good">⏸️ Chrono gelé : points maximum, comme une réponse immédiate !</p>`
+        : `<p class="sab-tag hurt">⏸️ Chrono gelé raté : −${RL().gel_penalite} points</p>`) : "")
+      + (me.lastAl ? (me.lastAl.r === "win" ? `<p class="sab-tag good">🤝 Alliance réussie avec ${esc(me.lastAl.n)} : +${me.lastAl.p} pour chacun !</p>`
+        : `<p class="sab-tag hurt">💔 Alliance ratée avec ${esc(me.lastAl.n)} : −${me.lastAl.p} points</p>`) : "")
+      + (me.lastAlly ? `<p class="sab-tag good">🤝 ${esc(me.lastAlly.by)} s'était allié avec toi et vous aviez juste : +${me.lastAlly.p} !</p>` : "");
     if (me.lastCorrect) {
       return {
         mood: "good",
@@ -545,6 +608,11 @@
     if (jokersUsed(me)) li.push(`<li>🃏 Jokers x2 : ${me.jWon || 0} gagné${(me.jWon || 0) > 1 ? "s" : ""}, ${me.jLost || 0} perdu${(me.jLost || 0) > 1 ? "s" : ""}</li>`);
     if (me.nS) li.push(`<li>🎯 Sabotage : ${me.sabHit ? "réussi" : "raté"}</li>`);
     if (me.sabTaken) li.push(`<li>😱 Sabordé ${me.sabTaken} fois</li>`);
+    if (me.nG) li.push(`<li>⏸️ Chrono gelé : ${me.gWon ? "réussi" : "raté"}</li>`);
+    if (me.nA) li.push(`<li>🤝 Alliance : ${me.aWon ? "réussie" : "ratée"}</li>`);
+    // Sabotage secret : la révélation de la fin dit enfin qui a visé ce joueur
+    const sabBy = Object.values(me.sabBy || {});
+    if (sabBy.length) li.push(`<li>🕵️ Tu as été visé par : ${sabBy.map(s => `<b>${esc(s.by)}</b>${(s.n || 1) > 1 ? ` ×${s.n}` : ""}`).join(", ")}</li>`);
     return `<ul class="recap">${li.join("")}</ul>`;
   }
 
@@ -553,15 +621,21 @@
     if (answered[q] !== undefined) return;
     answered[q] = k;
     const joker = jokerArmed === q && jokerLeft() && st.kind !== "ouverte";
+    const gel = gelArmed === q && gelsLeft() > 0 && st.kind !== "ouverte";
     const sab = sabArmed && sabArmed.q === q && sabLeft() && st.kind !== "ouverte" ? sabArmed : null;
+    const ally = alArmed && alArmed.q === q && alLeft() && st.kind !== "ouverte" ? alArmed : null;
     if (joker) jokerSent = q;
+    if (gel) gelSent = q;
     if (sab) sabSent = { q, name: sab.name };
+    if (ally) alSent = { q, name: ally.name };
     pickerOpen = false;
     if (navigator.vibrate) navigator.vibrate(40);
     render();
     const payload = typeof k === "string" ? { x: k.slice(0, 60), t: DB.TS } : { a: k, t: DB.TS };
     if (joker) payload.j = 1;
     if (sab) payload.s = sab.id;                 // le joueur visé : le prof l'annonce à la correction
+    if (gel) payload.g = 1;                      // chrono gelé
+    if (ally) payload.al = ally.id;              // le partenaire de l'alliance
     const path = `games/${code}/answers/${q}/${pid}`;
     // Sans confirmation du serveur au bout de 2,5 s (connexion bloquée), la réponse repart aussi par HTTPS.
     // Si les deux arrivent, la seconde est simplement ignorée par les règles (une seule réponse par question).
@@ -577,6 +651,8 @@
       refused[q] = true;
       if (joker) jokerSent = -1;
       if (sab) sabSent = null;
+      if (gel) gelSent = -1;
+      if (ally) alSent = null;
       if (st && st.q === q) render();
     }
   }

@@ -203,15 +203,33 @@
   };
 
   // Joker quitte ou double : points perdus quand il tombe sur une mauvaise réponse (lu par le prof et les téléphones)
-  const JOKER_PENALTY = 500;
-  // Jokers par partie : 2 jokers « quitte ou double » (x2 si juste, −500 si faux) et 1 joker « sabotage » (−500 au joueur visé
-  // s'il a la bonne réponse). Un seul joker de chaque sorte par question. Modifiez ces nombres pour changer la règle.
-  const JOKERS_X2 = 2;
-  const SABOTAGES = 1;
-  const SABOTAGE_PENALTY = 500;
+  // Règles du jeu par défaut. Le prof peut les changer dans la feuille « Règles » de son Excel : la partie en cours envoie
+  // ses règles aux téléphones dans `state.rules`, qui l'emportent sur ces valeurs (voir rulesOf).
+  const DEFAULT_RULES = {
+    pts_max: 1000, pts_min: 500,                     // bonne réponse : de pts_max (instantané) à pts_min (dernière seconde)
+    serie_bonus: 100, serie_max: 500,                // bonus par bonne réponse d'affilée, et son plafond
+    derniere_double: 1,                              // la dernière question compte double (1 = oui, 0 = non)
+    final_secret: 3,                                 // nombre de dernières questions sans classement visible (0 = aucun)
+    rang_telephone: 0,                               // 1 = chaque téléphone affiche aussi le rang du joueur ; 0 = classement au tableau seulement
+    x2_nombre: 1, x2_penalite: 500,                  // joker quitte ou double : x2 si juste, −pénalité si faux
+    gel_nombre: 1, gel_penalite: 300,                // chrono gelé : points maximum si juste, −pénalité si faux
+    sabotage_nombre: 1, sabotage_penalite: 500,      // sabotage réussi : cible juste = 0 point, cible fausse = −pénalité
+    sabotage_rate: 300,                              // sabotage raté (le saboteur s'est trompé) : −ces points au saboteur
+    sabotage_secret: 0,                              // 1 = on voit qu'il y a eu sabotage, mais qui a saboté n'est dévoilé qu'à la fin
+    alliance_nombre: 1, alliance_bonus: 300, alliance_penalite: 500,   // alliance : +bonus chacun si tous deux justes, sinon −pénalité
+    fenetre_jokers: 5,                               // secondes, après l'arrivée des réponses, pendant lesquelles on peut encore jouer un joker
+    jokers_max: 4                                    // nombre maximum de jokers sur une même question
+  };
+  const rulesOf = st => Object.assign({}, DEFAULT_RULES, (st && st.rules) || {});
+  const JOKER_PENALTY = DEFAULT_RULES.x2_penalite;
+  const JOKERS_X2 = DEFAULT_RULES.x2_nombre;
+  const SABOTAGES = DEFAULT_RULES.sabotage_nombre;
+  const SABOTAGE_PENALTY = DEFAULT_RULES.sabotage_penalite;
   // Jokers déjà utilisés par un joueur (les anciennes parties n'avaient qu'un champ `jokerQ`)
   const jokersUsed = p => !p ? 0 : p.nJ != null ? p.nJ : p.jokerQ != null ? 1 : 0;
   const sabotagesUsed = p => (p && p.nS) || 0;
+  const gelsUsed = p => (p && p.nG) || 0;
+  const alliancesUsed = p => (p && p.nA) || 0;
 
   // Un avatar animal par joueur, toujours le même pour un même identifiant (écran de présentation)
   const AVATARS = ["🦊", "🐼", "🐸", "🦁", "🐯", "🐙", "🦄", "🐧", "🐨", "🦉", "🐝", "🐢", "🦖", "🐬", "🦩", "🐹",
@@ -246,5 +264,5 @@
     });
   }
 
-  window.QL = { DB: DBX, shape, esc, sleep, ordinal, countUp, studentUrl, store, JOKER_PENALTY, JOKERS_X2, SABOTAGES, SABOTAGE_PENALTY, jokersUsed, sabotagesUsed, avatar, watchConnection };
+  window.QL = { DB: DBX, shape, esc, sleep, ordinal, countUp, studentUrl, store, JOKER_PENALTY, JOKERS_X2, SABOTAGES, SABOTAGE_PENALTY, jokersUsed, sabotagesUsed, gelsUsed, alliancesUsed, DEFAULT_RULES, rulesOf, avatar, watchConnection };
 })();
