@@ -9,13 +9,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
 <!-- « ?v=… » : à augmenter à chaque mise à jour, pour que les téléphones rechargent tous les fichiers ensemble -->
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body class="player">
 <main id="app"><p class="loading">Connexion…</p></main>
 
-<script src="config.js?v=10"></script>
-<script src="common.js?v=10"></script>
+<script src="config.js?v=11"></script>
+<script src="common.js?v=11"></script>
 <script>
 (async function () {
   "use strict";
@@ -300,7 +300,7 @@
     const r = RL(), n = (k, w) => `${k} ${w}${k > 1 ? "s" : ""}`, out = [];
     if (r.x2_nombre > 0) out.push(`🃏 <b>${n(r.x2_nombre, "joker")} x2</b> : points doublés si tu as juste, −${r.x2_penalite} si tu te trompes.`);
     if (r.gel_nombre > 0) out.push(`⏸️ <b>${n(r.gel_nombre, "chrono gelé")}</b> : points maximum même si tu réponds tard, −${r.gel_penalite} si tu te trompes.`);
-    if (r.sabotage_nombre > 0) out.push(`🎯 <b>${n(r.sabotage_nombre, "sabotage")}</b> : si tu as juste, le joueur visé marque 0 (s'il a juste) ou perd ${r.sabotage_penalite} (s'il se trompe) ; si tu te trompes, −${r.sabotage_rate} pour toi.${r.sabotage_secret ? " <b>En secret</b> : personne ne saura que c'est toi… jusqu'à la révélation de la fin !" : ""}`);
+    if (r.sabotage_nombre > 0) out.push(`🎯 <b>${n(r.sabotage_nombre, "sabotage")}</b> : si tu as juste, le joueur visé marque 0 (s'il a juste) ou perd ${r.sabotage_penalite} (s'il se trompe) ; si tu te trompes, −${r.sabotage_rate} pour toi.${r.sabotage_secret ? " <b>Anonyme</b> : personne ne saura que c'est toi !" : ""}`);
     if (r.alliance_nombre > 0) out.push(`🤝 <b>${n(r.alliance_nombre, "alliance")}</b> : choisis un partenaire ; justes tous les deux = +${r.alliance_bonus} chacun, sinon −${r.alliance_penalite} pour toi.`);
     if (!out.length) return "";
     return `<p class="joker-info">${out.join("<br>")}<br><b>Les jokers se jouent au début de la question</b> (pendant sa lecture et ${r.fenetre_jokers} s après l'arrivée des réponses), ${r.jokers_max} au plus par question.</p>`;
@@ -330,7 +330,7 @@
       <h3>${al ? "🤝 Avec qui t'allies-tu ?" : "🎯 Qui veux-tu saboter ?"}</h3>
       <p>${al
         ? `Si vous avez <b>juste tous les deux</b> : <b>+${r.alliance_bonus}</b> chacun. Sinon : <b>−${r.alliance_penalite}</b> pour toi seulement.`
-        : `<b>Il faut que tu aies la bonne réponse.</b> Alors ce joueur marque <b>0 point</b> s'il a juste, ou perd <b>${r.sabotage_penalite} points</b> s'il se trompe. Si tu te trompes, c'est toi qui perds <b>${r.sabotage_rate}</b>. ${r.sabotage_secret ? "Personne ne saura que c'est toi… jusqu'à la révélation de la fin." : "Tout le monde verra que c'est toi."}`}</p>
+        : `<b>Il faut que tu aies la bonne réponse.</b> Alors ce joueur marque <b>0 point</b> s'il a juste, ou perd <b>${r.sabotage_penalite} points</b> s'il se trompe. Si tu te trompes, c'est toi qui perds <b>${r.sabotage_rate}</b>. ${r.sabotage_secret ? "C'est anonyme : personne ne saura que c'est toi." : "Tout le monde verra que c'est toi."}`}</p>
       <div class="picker-list">${list}</div>
       <div class="picker-actions">
         ${pickedHere() ? `<button class="btn" id="pk-clear">${al ? "Annuler l'alliance" : "Retirer la cible"}</button>` : ""}
@@ -570,7 +570,7 @@
           ? `<p class="sab-tag good">🎯 Sabotage réussi : ${esc(sab.n)} ${sab.k === "zero" ? "ne marque aucun point" : `perd ${sab.p} points`} !</p>`
         : sab.r === "miss" ? `<p class="sab-tag hurt">💨 Sabotage raté : il fallait avoir la bonne réponse.${sab.pen ? ` −${sab.pen} points pour toi.` : ""}</p>`
         : `<p class="sab-tag">🛡️ ${esc(sab.n)} avait déjà été visé avant toi : ton joker sabotage t'est rendu.</p>`) : "")
-      + (hurt ? `<p class="sab-tag hurt">😱 ${hurt.by ? esc(hurt.by) + " t'a sabordé" : "Quelqu'un t'a sabordé (tu sauras qui à la fin !)"} :${hurt.k === "zero" ? "tes points sont annulés (0)" : `−${hurt.p} points`}</p>` : "")
+      + (hurt ? `<p class="sab-tag hurt">😱 ${hurt.by ? esc(hurt.by) + " t'a sabordé" : "Quelqu'un t'a sabordé… mystère"} : ${hurt.k === "zero" ? "tes points sont annulés (0)" : `−${hurt.p} points`}</p>` : "")
       + (me.lastGel ? (me.lastCorrect ? `<p class="sab-tag good">⏸️ Chrono gelé : points maximum, comme une réponse immédiate !</p>`
         : `<p class="sab-tag hurt">⏸️ Chrono gelé raté : −${RL().gel_penalite} points</p>`) : "")
       + (me.lastAl ? (me.lastAl.r === "win" ? `<p class="sab-tag good">🤝 Alliance réussie avec ${esc(me.lastAl.n)} : +${me.lastAl.p} pour chacun !</p>`
